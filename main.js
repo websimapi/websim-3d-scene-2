@@ -153,38 +153,50 @@ function setupPhysics() {
 // --- Terrain Generation ---
 
 function getTerrainHeight(worldX, worldZ) {
-    let amplitude = config.terrainMaxHeight;
+    let amplitude = 1; // Start with base amplitude
     let frequency = config.noiseScale;
     let height = 0;
 
     for (let i = 0; i < config.noiseOctaves; i++) {
-        height += noise2D(worldX * frequency, worldZ * frequency) * amplitude;
+        const sampleX = worldX * frequency;
+        const sampleZ = worldZ * frequency;
+        // Use noise2D which returns value in [-1, 1]
+        const noiseValue = noise2D(sampleX, sampleZ);
+        height += noiseValue * amplitude;
+
         amplitude *= config.noisePersistence;
         frequency *= config.noiseLacunarity;
     }
-    // Clamp height to avoid extreme values, though simplex noise is usually [-1, 1]
-    // return Math.max(0, Math.min(height, config.terrainMaxHeight * 1.5)); // Example clamp
-    return height;
+    // Scale the final height by the maximum terrain height
+    // The noise value is roughly in [-maxPossibleAmplitude, maxPossibleAmplitude]
+    // Max amplitude sum can be estimated or just use config.terrainMaxHeight as a scaler
+    // Let's scale the result which is approx [-1.5, 1.5] for typical persistence < 1
+    // to be centered around 0 and have the desired max variation.
+    // Multiplying by terrainMaxHeight makes the range roughly [-terrainMaxHeight, terrainMaxHeight]
+    // If we want the terrain base to be at y=0, we might need to shift it up.
+    // For now, let's scale directly.
+    return height * config.terrainMaxHeight;
 }
 
 function generateChunkData(chunkX, chunkZ) {
-    const { chunkSize, chunkSegments, terrainMaxHeight } = config;
-    const vertices = [];
-    const heightData = []; // 2D array for Cannon Heightfield
+    const { chunkSize, chunkSegments } = config;
+    const vertices = []; // Flat array [x1, y1, z1, x2, y2, z2, ...]
+    const heightData = []; // 2D array for Cannon Heightfield [[y11, y12,...], [y21, y22,...] ...]
 
     const segmentSize = chunkSize / chunkSegments;
     const startX = chunkX * chunkSize;
     const startZ = chunkZ * chunkSize;
 
-    for (let i = 0; i <= chunkSegments; i++) {
+    // Loop order (Z outer, X inner) matches Cannon.js Heightfield expectation
+    for (let i = 0; i <= chunkSegments; i++) { // Z axis segments
         heightData[i] = [];
         const worldZ = startZ + i * segmentSize;
-        for (let j = 0; j <= chunkSegments; j++) {
+        for (let j = 0; j <= chunkSegments; j++) { // X axis segments
             const worldX = startX + j * segmentSize;
             const height = getTerrainHeight(worldX, worldZ);
 
-            vertices.push(worldX, height, worldZ); // Use world coordinates directly for vertices
-            heightData[i][j] = height;
+            vertices.push(worldX, height, worldZ); // Store vertex position
+            heightData[i][j] = height; // Store height for physics
         }
     }
     return { vertices, heightData };
@@ -197,59 +209,58 @@ function createTerrainChunk(chunkX, chunkZ) {
     const { chunkSize, chunkSegments } = config;
     const { vertices, heightData } = generateChunkData(chunkX, chunkZ);
 
-    // --- Three.js Mesh ---
-    const geometry = new THREE.PlaneGeometry(chunkSize, chunkSize, chunkSegments, chunkSegments);
-    // Apply height data to geometry vertices
-    const posAttribute = geometry.attributes.position;
-    for (let i = 0; i < posAttribute.count; i++) {
-        // Map vertex index back to 2D grid to get height
-        const row = Math.floor(i / (chunkSegments + 1));
-        const col = i % (chunkSegments + 1);
-        // Ensure correct indexing for heightData which might be [row][col] or [col][row] depending on generation logic
-        // Our generateChunkData puts Z variation in the outer loop (i), X in the inner (j)
-        // PlaneGeometry vertices are ordered row by row (along X first, then Z)
-        // So, vertex i corresponds to heightData[row][col] seems correct.
-        if (heightData[row] && heightData[row][col] !== undefined) {
-             posAttribute.setY(i, heightData[row][col]);
-        } else {
-            console.warn(`Undefined height data at [${row}][${col}] for vertex ${i}`);
-            posAttribute.setY(i, 0); // Default height if data is missing
+    // --- Three.js Mesh (Using BufferGeometry) ---
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+
+    // Create indices for triangles
+    const indices = [];
+    for (let i = 0; i < chunkSegments; i++) { // Z row index
+        for (let j = 0; j < chunkSegments; j++) { // X column index
+            const row1 = i * (chunkSegments + 1);
+            const row2 = (i + 1) * (chunkSegments + 1);
+
+            // Triangle 1
+            indices.push(row1 + j, row1 + j + 1, row2 + j + 1);
+            // Triangle 2
+            indices.push(row1 + j, row2 + j + 1, row2 + j);
         }
     }
-    geometry.computeVertexNormals(); // Crucial for correct lighting after modifying vertices
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals(); // Crucial for lighting
 
     const material = new THREE.MeshStandardMaterial({
         color: config.terrainMaterialColor,
         roughness: config.terrainRoughness,
         metalness: config.terrainMetalness,
+        // side: THREE.DoubleSide, // uncomment if seeing gaps or backfaces
         // wireframe: true // Useful for debugging chunk geometry
     });
 
+    // Mesh position is (0,0,0) because vertices are already in world space
     const mesh = new THREE.Mesh(geometry, material);
-    // Correction: PlaneGeometry is XZ by default if not rotated. Heights are applied to Y.
-    // Position the geometry correctly based on chunk coords
-    mesh.position.set(chunkX * chunkSize, 0, chunkZ * chunkSize); // Position corner at chunk origin
+    mesh.position.set(0, 0, 0);
     mesh.receiveShadow = true;
     mesh.castShadow = true; // Terrain can cast shadows
     scene.add(mesh);
 
-
     // --- Cannon.js Heightfield ---
-    // Note: Cannon needs height data in a specific format (matrix)
+    // Note: Cannon needs height data in a specific format (matrix [rows][cols])
     // And Heightfield assumes vertex data is along its local X and Z axes.
     const heightfieldShape = new CANNON.Heightfield(heightData, {
-        elementSize: chunkSize / chunkSegments // Distance between data points
+        elementSize: chunkSize / chunkSegments // Distance between data points in world units
     });
 
     const body = new CANNON.Body({
         mass: 0, // Static
-        material: terrainMaterial // Use the globally defined terrain material directly
+        material: terrainMaterial // Use the globally defined terrain material
     });
     body.addShape(heightfieldShape);
-    // Position the heightfield body correctly. Its origin is at the corner.
+    // Position the heightfield body correctly. Its origin is at the corner (startX, startZ).
+    // The height data starts at this corner.
     body.position.set(chunkX * chunkSize, 0, chunkZ * chunkSize);
-    // No rotation needed if height data corresponds to world Y axis.
-    // body.quaternion.setFromEuler(-Math.PI / 2, 0, 0); // Don't rotate if Y is height
+    // No rotation needed if height data corresponds to world Y axis and order is correct.
+    // body.quaternion.setFromEuler(-Math.PI / 2, 0, 0); // Don't rotate if Y is height and matrix order is correct
 
     world.addBody(body);
 
