@@ -12,6 +12,9 @@ const terrainChunks = new Map(); // To store terrain chunks { mesh, body }
 let noise2D; // Noise generator function
 let currentCameraChunk = { x: NaN, z: NaN }; // Track camera's current chunk coords
 
+// Physics Materials (defined globally for access across functions)
+let defaultMaterial;
+let terrainMaterial;
 
 function init() {
     // Scene Setup
@@ -44,7 +47,7 @@ function init() {
     noise2D = createNoise2D(Math.random); // Initialize noise with random seed
 
     // Physics World Setup
-    setupPhysics();
+    setupPhysics(); // This now uses the global materials
 
     // Create Initial Objects (Dynamic)
     createSphere();
@@ -108,11 +111,9 @@ function setupPhysics() {
     world.solver.iterations = config.physicsSolverIterations;
     world.allowSleep = true;
 
-    // Define default material for dynamic objects
-    const defaultMaterial = new CANNON.Material('default');
-
-    // Define terrain material (adjust friction/restitution as needed)
-    const terrainMaterial = new CANNON.Material('terrain');
+    // Define materials (using global variables)
+    defaultMaterial = new CANNON.Material('default');
+    terrainMaterial = new CANNON.Material('terrain');
 
     // Contact material between dynamic objects and terrain
     const defaultTerrainContactMaterial = new CANNON.ContactMaterial(
@@ -138,7 +139,7 @@ function setupPhysics() {
 
     // Assign the default material to be used by dynamic bodies if not specified
     world.defaultMaterial = defaultMaterial;
-    // Note: Terrain bodies will explicitly use terrainMaterial
+    // Note: Terrain bodies will explicitly use terrainMaterial in createTerrainChunk
 
 
     if (config.enablePhysicsDebugger) {
@@ -165,7 +166,6 @@ function getTerrainHeight(worldX, worldZ) {
     // return Math.max(0, Math.min(height, config.terrainMaxHeight * 1.5)); // Example clamp
     return height;
 }
-
 
 function generateChunkData(chunkX, chunkZ) {
     const { chunkSize, chunkSegments, terrainMaxHeight } = config;
@@ -209,7 +209,12 @@ function createTerrainChunk(chunkX, chunkZ) {
         // Our generateChunkData puts Z variation in the outer loop (i), X in the inner (j)
         // PlaneGeometry vertices are ordered row by row (along X first, then Z)
         // So, vertex i corresponds to heightData[row][col] seems correct.
-        posAttribute.setY(i, heightData[row][col]);
+        if (heightData[row] && heightData[row][col] !== undefined) {
+             posAttribute.setY(i, heightData[row][col]);
+        } else {
+            console.warn(`Undefined height data at [${row}][${col}] for vertex ${i}`);
+            posAttribute.setY(i, 0); // Default height if data is missing
+        }
     }
     geometry.computeVertexNormals(); // Crucial for correct lighting after modifying vertices
 
@@ -221,9 +226,6 @@ function createTerrainChunk(chunkX, chunkZ) {
     });
 
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(chunkX * chunkSize + chunkSize / 2, 0, chunkZ * chunkSize + chunkSize / 2); // Center the plane mesh
-    mesh.rotation.x = -Math.PI / 2; // Rotate plane to be horizontal initially (heights apply Y) - INCORRECT for heightfield data. Heights are Y. Don't rotate plane.
-
     // Correction: PlaneGeometry is XZ by default if not rotated. Heights are applied to Y.
     // Position the geometry correctly based on chunk coords
     mesh.position.set(chunkX * chunkSize, 0, chunkZ * chunkSize); // Position corner at chunk origin
@@ -241,7 +243,7 @@ function createTerrainChunk(chunkX, chunkZ) {
 
     const body = new CANNON.Body({
         mass: 0, // Static
-        material: world.materials.find(m => m.name === 'terrain') // Use specific terrain material
+        material: terrainMaterial // Use the globally defined terrain material directly
     });
     body.addShape(heightfieldShape);
     // Position the heightfield body correctly. Its origin is at the corner.
@@ -253,7 +255,6 @@ function createTerrainChunk(chunkX, chunkZ) {
 
     terrainChunks.set(chunkId, { mesh, body, chunkX, chunkZ });
 }
-
 
 function removeTerrainChunk(chunkX, chunkZ) {
     const chunkId = `${chunkX}_${chunkZ}`;
@@ -306,7 +307,6 @@ function updateTerrainChunks() {
     });
 }
 
-
 // --- Object Creation (Dynamic) ---
 
 function createSphere() {
@@ -327,8 +327,9 @@ function createSphere() {
     const sphereBody = new CANNON.Body({
         mass: config.sphereMass,
         shape: sphereShape,
-        position: new CANNON.Vec3().copy(config.sphereInitialPosition),
-        material: world.materials.find(m => m.name === 'default') // Use default dynamic material
+        position: new CANNON.Vec3().copy(config.sphereInitialPosition)
+        // Remove explicit material assignment, rely on world.defaultMaterial
+        // material: world.materials.find(m => m.name === 'default') // OLD - Removed
     });
     world.addBody(sphereBody);
 
@@ -353,14 +354,14 @@ function createBox() {
     const boxBody = new CANNON.Body({
         mass: config.boxMass,
         shape: boxShape,
-        position: new CANNON.Vec3().copy(config.boxInitialPosition),
-        material: world.materials.find(m => m.name === 'default') // Use default dynamic material
+        position: new CANNON.Vec3().copy(config.boxInitialPosition)
+        // Remove explicit material assignment, rely on world.defaultMaterial
+        // material: world.materials.find(m => m.name === 'default') // OLD - Removed
     });
     world.addBody(boxBody);
 
     physicsObjects.push({ mesh: boxMesh, body: boxBody });
 }
-
 
 function setupDebugHelpers() {
     if (config.enableAxesHelper) {
@@ -369,7 +370,6 @@ function setupDebugHelpers() {
     }
     // Physics debugger is initialized in setupPhysics if enabled
 }
-
 
 function onWindowResize() {
     camera.aspect = window.innerWidth / window.innerHeight;
