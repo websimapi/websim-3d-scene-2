@@ -1,31 +1,4 @@
-export default {
-    // Scene settings
-    sceneBackgroundColor: 0x111111,
-
-    // Camera settings
-    cameraFov: 75,
-    cameraNear: 0.1,
-    cameraFar: 1000,
-    cameraInitialPosition: { x: 0, y: 5, z: 10 },
-
-    // Light settings
-    ambientLightColor: 0xffffff,
-    ambientLightIntensity: 0.5,
-    directionalLightColor: 0xffffff,
-    directionalLightIntensity: 1,
-    directionalLightPosition: { x: 5, y: 10, z: 7.5 },
-
-    // Physics settings
-    gravity: { x: 0, y: -9.82, z: 0 },
-    physicsTimeStep: 1 / 60,
-
-    // Object settings (example)
-    objectColor: 0x00ff00,
-    objectScale: { x: 1, y: 1, z: 1 },
-    objectMass: 1, // Mass for physics simulation
-    objectPosition: { x: 0, y: 5, z: 0 } // Initial position
-};
-
+// This configuration object combines settings from the previous versions.
 export default {
     // Scene settings
     sceneBackgroundColor: 0x1a1a2a, // Dark blue background
@@ -83,4 +56,3 @@ export default {
     enableAxesHelper: false, // Set to true to see scene axes
     enableDirectionalLightHelper: false // Set to true to see light direction/shadow frustum
 };
-

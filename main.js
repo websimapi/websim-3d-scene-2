@@ -1,126 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as CANNON from 'cannon-es';
-import config from 'config';
-import CannonDebugger from 'three/addons/physics/CannonDebugger.js'; // Corrected import path for CannonDebugger
-
-// Scene Setup
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(config.sceneBackgroundColor);
-
-// Camera Setup
-const camera = new THREE.PerspectiveCamera(
-    config.cameraFov,
-    window.innerWidth / window.innerHeight,
-    config.cameraNear,
-    config.cameraFar
-);
-camera.position.set(config.cameraInitialPosition.x, config.cameraInitialPosition.y, config.cameraInitialPosition.z);
-
-// Renderer Setup
-const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('renderCanvas'), antialias: true });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true; // Enable shadows
-
-// Lighting
-const ambientLight = new THREE.AmbientLight(config.ambientLightColor, config.ambientLightIntensity);
-scene.add(ambientLight);
-
-const directionalLight = new THREE.DirectionalLight(config.directionalLightColor, config.directionalLightIntensity);
-directionalLight.position.set(config.directionalLightPosition.x, config.directionalLightPosition.y, config.directionalLightPosition.z);
-directionalLight.castShadow = true; // Enable shadow casting
-// Configure shadow properties for better quality
-directionalLight.shadow.mapSize.width = 1024;
-directionalLight.shadow.mapSize.height = 1024;
-directionalLight.shadow.camera.near = 0.5;
-directionalLight.shadow.camera.far = 50;
-directionalLight.shadow.camera.left = -10;
-directionalLight.shadow.camera.right = 10;
-directionalLight.shadow.camera.top = 10;
-directionalLight.shadow.camera.bottom = -10;
-
-scene.add(directionalLight);
-// Optional: Add a light helper for debugging
-// const lightHelper = new THREE.DirectionalLightHelper(directionalLight, 5);
-// scene.add(lightHelper);
-// const shadowCameraHelper = new THREE.CameraHelper(directionalLight.shadow.camera);
-// scene.add(shadowCameraHelper);
-
-
-// Physics World Setup
-const world = new CANNON.World({
-    gravity: new CANNON.Vec3(config.gravity.x, config.gravity.y, config.gravity.z)
-});
-const cannonDebugger = new CannonDebugger(scene, world, {}); // Initialize debugger
-
-// Example Object: A Sphere
-const sphereGeometry = new THREE.SphereGeometry(config.objectScale.x, 32, 32); // Use config for scale
-const sphereMaterial = new THREE.MeshStandardMaterial({ color: config.objectColor, metalness: 0.3, roughness: 0.4 });
-const sphereMesh = new THREE.Mesh(sphereGeometry, sphereMaterial);
-sphereMesh.position.set(config.objectPosition.x, config.objectPosition.y, config.objectPosition.z); // Use config for position
-sphereMesh.castShadow = true;
-sphereMesh.receiveShadow = true;
-scene.add(sphereMesh);
-
-// Physics Body for the Sphere
-const sphereShape = new CANNON.Sphere(config.objectScale.x);
-const sphereBody = new CANNON.Body({
-    mass: config.objectMass, // Use config for mass
-    shape: sphereShape,
-    position: new CANNON.Vec3(config.objectPosition.x, config.objectPosition.y, config.objectPosition.z)
-});
-world.addBody(sphereBody);
-
-// Example Object: A Ground Plane
-const groundGeometry = new THREE.PlaneGeometry(20, 20);
-const groundMaterial = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, side: THREE.DoubleSide, metalness: 0.1, roughness: 0.8 });
-const groundMesh = new THREE.Mesh(groundGeometry, groundMaterial);
-groundMesh.rotation.x = -Math.PI / 2; // Rotate to be horizontal
-groundMesh.receiveShadow = true; // Allow ground to receive shadows
-scene.add(groundMesh);
-
-// Physics Body for the Ground Plane
-const groundShape = new CANNON.Plane();
-const groundBody = new CANNON.Body({ mass: 0 }); // Mass 0 makes it static
-groundBody.addShape(groundShape);
-groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0); // Rotate physics body to match mesh
-world.addBody(groundBody);
-
-
-// Controls
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; // Smooth camera movement
-
-// Handle Window Resize
-window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-// Animation Loop
-function animate() {
-    requestAnimationFrame(animate);
-
-    // Step the physics world
-    world.step(config.physicsTimeStep);
-
-    // Update the sphere's mesh position and rotation from the physics body
-    sphereMesh.position.copy(sphereBody.position);
-    sphereMesh.quaternion.copy(sphereBody.quaternion);
-
-    // Update the Cannon debugger visuals
-    // cannonDebugger.update(); // Uncomment to see physics wireframes
-
-    controls.update(); // Required if enableDamping is true
-    renderer.render(scene, camera);
-}
-
-animate();
-
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as CANNON from 'cannon-es';
 import CannonDebugger from 'cannon-es-debugger';
 import config from 'config';
 
@@ -227,7 +107,10 @@ function setupPhysics() {
 
 
     if (config.enablePhysicsDebugger) {
-        cannonDebugger = CannonDebugger(scene, world, {});
+        // Use the imported CannonDebugger correctly
+        cannonDebugger = CannonDebugger(scene, world, {
+            // Optional parameters like color, scale, etc.
+        });
     }
 }
 
@@ -360,4 +243,3 @@ function animate() {
 
 // Initialize and start the application
 init();
-
