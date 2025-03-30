@@ -1,0 +1,21 @@
+body {
+    margin: 0;
+    overflow: hidden;
+    background-color: #000;
+}
+
+canvas {
+    display: block;
+}
+
+body {
+    margin: 0;
+    overflow: hidden;
+    background-color: #000; /* Default background, scene background is controlled in JS */
+    color: white; /* For any potential text overlays */
+}
+
+canvas {
+    display: block;
+}
+
